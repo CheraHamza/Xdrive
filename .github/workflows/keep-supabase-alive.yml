@@ -2,21 +2,33 @@ name: Keep Supabase Alive
 
 on:
   schedule:
-    - cron: "0 0 * * *"
+    - cron: "17 * * * *"
   workflow_dispatch:
 
 jobs:
   keep-alive:
     runs-on: ubuntu-latest
     steps:
-      - name: Write heartbeat to Supabase
+      - name: Generate database activity
         run: |
+          BASE="${{ secrets.SUPABASE_URL }}/rest/v1/keepalive"
+          KEY="${{ secrets.SUPABASE_SECRET_KEY }}"
+
+          # several reads
+          for i in 1 2 3; do
+            curl -X GET "$BASE?select=*" \
+            -H "apikey: $KEY" \
+            --fail-with-body --show-error --retry 3 --retry-delay 10 \
+            -w "\nread $i: HTTP %{http_code}\n"
+          done
+
+          # one write
           TS=$(date -u +%Y-%m-%dT%H:%M:%SZ)
           BODY=$(printf '{"pinged_at":"%s"}' "$TS")
-          curl -X PATCH "${{ secrets.SUPABASE_URL }}/rest/v1/keepalive?id=eq.1" \
-          -H "apikey: ${{ secrets.SUPABASE_SECRET_KEY }}" \
+          curl -X PATCH "$BASE?id=eq.1" \
+          -H "apikey: $KEY" \
           -H "Content-Type: application/json" \
           -H "Prefer: return=representation" \
           -d "$BODY" \
           --fail-with-body --show-error --retry 3 --retry-delay 10 \
-          -w "\nHTTP %{http_code}\n"
+          -w "\nwrite: HTTP %{http_code}\n"
